@@ -1,0 +1,28 @@
+# Local development database only. Production should use a managed MongoDB
+# (e.g. Atlas) with authentication and TLS.
+#
+#   docker compose up -d      start MongoDB on localhost:27017
+#   docker compose down       stop it (data is kept in the mongo-data volume)
+services:
+  mongo:
+    image: mongo:8.0
+    # Single-node replica set: Better Auth uses multi-document transactions,
+    # which MongoDB only supports on replica sets.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      # Bound to loopback only, so the unauthenticated dev DB isn't reachable from the network.
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Initiates the replica set on first start, then reports healthy once it is ready.
+      test: >
+        mongosh --quiet --eval "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
