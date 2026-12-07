@@ -31,6 +31,37 @@ type FinnhubCompanyProfile = {
     name?: string;
     ticker?: string;
     exchange?: string;
+    logo?: string;
+    /** Millions of USD */
+    marketCapitalization?: number;
+};
+
+type FinnhubQuote = {
+    /** Current price */
+    c: number;
+    /** Change */
+    d: number | null;
+    /** Percent change */
+    dp: number | null;
+    /** Unix seconds of the last trade; 0 when Finnhub has no data for the symbol */
+    t: number;
+};
+
+type FinnhubBasicFinancials = {
+    metric?: { peTTM?: number; peBasicExclExtraTTM?: number };
+};
+
+export type StockQuote = {
+    price: number;
+    change: number | null;
+    changePercent: number | null;
+};
+
+export type CompanyProfile = {
+    name: string;
+    logo: string | null;
+    /** USD (converted from Finnhub's millions) */
+    marketCap: number | null;
 };
 
 export class FinnhubConfigError extends Error {}
@@ -70,6 +101,44 @@ export async function searchSymbols(query: string): Promise<StockSearchResult[]>
             exchange: "US",
             type: item.type === "ETP" ? "ETF" : "Stock",
         }));
+}
+
+/**
+ * Latest price. The "minutes" profile revalidates about once a minute, so
+ * prices are near-live without one Finnhub call per page view.
+ * Returns null for symbols Finnhub has no quote for.
+ */
+export async function getQuote(symbol: string): Promise<StockQuote | null> {
+    "use cache";
+    cacheLife("minutes");
+
+    const quote = await finnhubGet<FinnhubQuote>("/quote", { symbol });
+    if (!quote.t) return null;
+    return { price: quote.c, change: quote.d, changePercent: quote.dp };
+}
+
+/** Name, logo and market cap. Changes rarely, so cached for a day. */
+export async function getCompanyProfile(symbol: string): Promise<CompanyProfile | null> {
+    "use cache";
+    cacheLife("days");
+
+    const profile = await finnhubGet<FinnhubCompanyProfile>("/stock/profile2", { symbol });
+    if (!profile.name) return null;
+    return {
+        name: profile.name,
+        logo: profile.logo || null,
+        marketCap: typeof profile.marketCapitalization === "number" ? profile.marketCapitalization * 1_000_000 : null,
+    };
+}
+
+/** Trailing-twelve-month P/E ratio. Updates with earnings, so cached for hours. */
+export async function getPeRatio(symbol: string): Promise<number | null> {
+    "use cache";
+    cacheLife("hours");
+
+    const data = await finnhubGet<FinnhubBasicFinancials>("/stock/metric", { symbol, metric: "all" });
+    const pe = data.metric?.peTTM ?? data.metric?.peBasicExclExtraTTM;
+    return typeof pe === "number" && Number.isFinite(pe) ? pe : null;
 }
 
 /** Shown before the user types anything. Company profiles change rarely, so cache for a day. */

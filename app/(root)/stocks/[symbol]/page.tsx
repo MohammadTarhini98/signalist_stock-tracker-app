@@ -2,6 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import TradingViewWidget from "@/components/TradingViewWidgets";
+import WatchlistButton from "@/components/WatchlistButton";
+import { requireUser } from "@/lib/auth/session";
+import { isInWatchlist } from "@/lib/watchlist";
+import { normalizeSymbol as normalize, SYMBOL_PATTERN } from "@/lib/validation/stock";
 import {
     BASELINE_WIDGET_CONFIG,
     CANDLE_CHART_WIDGET_CONFIG,
@@ -15,10 +19,21 @@ type StockPageProps = { params: Promise<{ symbol: string }> };
 
 const SCRIPT_BASE_URL = "https://s3.tradingview.com/external-embedding/embed-widget-";
 
-// Tickers like AAPL, BRK.B or BF-B. Anything else is rejected before reaching the widgets.
-const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.\-]{0,9}$/;
+/** Decodes the URL segment; a malformed escape (e.g. "%E0") yields "" so it 404s instead of throwing. */
+const normalizeSymbol = (raw: string) => {
+    try {
+        return normalize(decodeURIComponent(raw));
+    } catch {
+        return "";
+    }
+};
 
-const normalizeSymbol = (raw: string) => decodeURIComponent(raw).trim().toUpperCase();
+/** Reads the user's watchlist, so it streams in behind its own Suspense boundary. */
+async function WatchlistToggle({ symbol }: { symbol: string }) {
+    const user = await requireUser();
+    const added = await isInWatchlist(user.id, symbol);
+    return <WatchlistButton symbol={symbol} initialIsAdded={added} />;
+}
 
 export async function generateMetadata({ params }: StockPageProps): Promise<Metadata> {
     const symbol = normalizeSymbol((await params).symbol);
@@ -55,7 +70,9 @@ async function StockDetails({ params }: StockPageProps) {
 
             {/* Right: analysis and fundamentals */}
             <div className="flex flex-col gap-6">
-                {/* Watchlist button goes here in the watchlist milestone. */}
+                <Suspense fallback={<div className="h-11 rounded bg-gray-800 animate-pulse" aria-hidden="true" />}>
+                    <WatchlistToggle symbol={symbol} />
+                </Suspense>
                 <TradingViewWidget
                     scriptUrl={`${SCRIPT_BASE_URL}technical-analysis.js`}
                     config={TECHNICAL_ANALYSIS_WIDGET_CONFIG(symbol)}
