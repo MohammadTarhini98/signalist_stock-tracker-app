@@ -14,8 +14,9 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-    // Everything except auth pages, Better Auth's API, Next internals and static files.
+    // Everything except auth pages, Better Auth's API, the Inngest endpoint
+    // (authenticated by its signing key instead), Next internals and static files.
     matcher: [
-        "/((?!sign-in|sign-up|api/auth|_next/static|_next/image|favicon.ico|assets/|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
+        "/((?!sign-in|sign-up|api/auth|api/inngest|_next/static|_next/image|favicon.ico|assets/|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
     ],
 };

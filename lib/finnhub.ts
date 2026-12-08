@@ -141,6 +141,53 @@ export async function getPeRatio(symbol: string): Promise<number | null> {
     return typeof pe === "number" && Number.isFinite(pe) ? pe : null;
 }
 
+type FinnhubNewsItem = {
+    id: number;
+    datetime: number;
+    headline: string;
+    summary: string;
+    source: string;
+    url: string;
+};
+
+export type NewsItem = {
+    id: number;
+    /** Unix seconds */
+    datetime: number;
+    headline: string;
+    summary: string;
+    source: string;
+    url: string;
+};
+
+const toNewsItems = (items: FinnhubNewsItem[] | null, limit: number): NewsItem[] =>
+    (Array.isArray(items) ? items : [])
+        .filter((item) => item.headline && item.url)
+        .sort((a, b) => b.datetime - a.datetime)
+        .slice(0, limit)
+        .map(({ id, datetime, headline, summary, source, url }) => ({ id, datetime, headline, summary, source, url }));
+
+/**
+ * Company news between two dates (YYYY-MM-DD, inclusive), newest first.
+ * Cached for an hour, so many users with the same stock share one Finnhub call.
+ */
+export async function getCompanyNews(symbol: string, from: string, to: string, limit = 3): Promise<NewsItem[]> {
+    "use cache";
+    cacheLife("hours");
+
+    const items = await finnhubGet<FinnhubNewsItem[]>("/company-news", { symbol, from, to });
+    return toNewsItems(items, limit);
+}
+
+/** General market headlines, newest first. */
+export async function getMarketNews(limit = 6): Promise<NewsItem[]> {
+    "use cache";
+    cacheLife("hours");
+
+    const items = await finnhubGet<FinnhubNewsItem[]>("/news", { category: "general" });
+    return toNewsItems(items, limit);
+}
+
 /** Shown before the user types anything. Company profiles change rarely, so cache for a day. */
 export async function getPopularStocks(): Promise<StockSearchResult[]> {
     "use cache";

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { APIError } from "better-auth/api";
 import { auth } from "@/lib/auth/auth";
+import { inngest, userSignedUp } from "@/lib/inngest/client";
 import { signInSchema, signUpSchema, type SignInInput, type SignUpInput } from "@/lib/validation/auth";
 
 export type ActionResult = { success: true } | { success: false; error: string };
@@ -21,15 +22,24 @@ export async function signUpWithEmail(input: SignUpInput): Promise<ActionResult>
     }
 
     const { fullName, ...rest } = parsed.data;
+    let userId: string;
     try {
-        await auth.api.signUpEmail({
+        const result = await auth.api.signUpEmail({
             body: { name: fullName, ...rest },
             headers: await headers(),
         });
-        return { success: true };
+        userId = result.user.id;
     } catch (error) {
         return { success: false, error: toErrorMessage(error, "Could not create your account. Please try again.") };
     }
+
+    // Best effort: the account exists either way, so a queue outage must not fail sign-up.
+    try {
+        await inngest.send(userSignedUp.create({ userId }));
+    } catch (error) {
+        console.error("Could not queue the welcome email", error);
+    }
+    return { success: true };
 }
 
 export async function signInWithEmail(input: SignInInput): Promise<ActionResult> {

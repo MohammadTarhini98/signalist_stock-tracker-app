@@ -74,6 +74,7 @@ const AlertsList = async ({ alerts }: { alerts: PriceAlert[] }) => {
                                         </p>
                                         <span className={cn("inline-block rounded px-2 py-0.5 text-xs font-medium", status.className)}>
                                             {status.label}
+                                            {alert.triggeredAt && alert.triggeredPrice ? ` at ${formatPrice(alert.triggeredPrice)}` : ""}
                                         </span>
                                     </div>
                                     <div className="flex items-center gap-1">

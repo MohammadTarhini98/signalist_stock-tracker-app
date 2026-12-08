@@ -1,7 +1,7 @@
 # Local development database only. Production should use a managed MongoDB
 # (e.g. Atlas) with authentication and TLS.
 #
-#   docker compose up -d      start MongoDB on localhost:27017
+#   docker compose up -d      start MongoDB, the Inngest Dev Server and Mailpit
 #   docker compose down       stop it (data is kept in the mongo-data volume)
 services:
   mongo:
@@ -22,6 +22,28 @@ services:
       timeout: 10s
       retries: 20
       start_period: 10s
+    restart: unless-stopped
+
+  # Local Inngest Dev Server: runs scheduled and event-driven functions
+  # against the Next.js app. Dashboard: http://localhost:8288
+  # Production uses Inngest Cloud (or self-hosted Inngest) with signing keys.
+  inngest:
+    image: inngest/inngest:v1.53.0
+    command: ["inngest", "dev", "-u", "http://host.docker.internal:3000/api/inngest", "--no-discovery"]
+    ports:
+      - "127.0.0.1:8288:8288"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # Local SMTP server that catches every email instead of delivering it.
+  # Inbox: http://localhost:8027   SMTP: localhost:1027
+  # (Not Mailpit's default 1025/8025, which other local projects often use.)
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:1027:1025"
+      - "127.0.0.1:8027:8025"
     restart: unless-stopped
 
 volumes:

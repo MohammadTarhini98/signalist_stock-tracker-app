@@ -1,0 +1,5 @@
+# Dependency install scripts are blocked unless listed here (pnpm 11).
+allowBuilds:
+  # Pulled in by inngest (via OpenTelemetry). Its postinstall only checks
+  # optional CLI dependencies, which this app doesn't use.
+  protobufjs: false

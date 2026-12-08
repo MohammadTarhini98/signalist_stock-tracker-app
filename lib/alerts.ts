@@ -9,8 +9,9 @@ import type { AlertCondition } from "@/lib/validation/alert";
  * (from lib/auth/session.ts); every query is scoped by userId, so one user
  * can never read or change another user's alerts, even with a guessed id.
  *
- * Alerts are one-shot: when the background checker (Inngest milestone)
+ * Alerts are one-shot: when the background checker (lib/inngest/functions)
  * finds the condition met it sets `triggeredAt`; editing an alert re-arms it.
+ * The checker is the only caller of the unscoped functions at the bottom.
  */
 
 type PriceAlertDocument = {
@@ -25,6 +26,8 @@ type PriceAlertDocument = {
     createdAt: Date;
     updatedAt: Date;
     triggeredAt: Date | null;
+    /** Price that triggered the alert; null while armed. Missing on alerts created before the checker existed. */
+    triggeredPrice?: number | null;
 };
 
 export type PriceAlert = Omit<PriceAlertDocument, "_id" | "userId"> & {
@@ -70,6 +73,7 @@ const toPriceAlert = (doc: PriceAlertDocument): PriceAlert => ({
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
     triggeredAt: doc.triggeredAt,
+    triggeredPrice: doc.triggeredPrice ?? null,
 });
 
 const defaultAlertName = (symbol: string, condition: AlertCondition, threshold: number) =>
@@ -115,6 +119,7 @@ export async function createAlert(
         createdAt: now,
         updatedAt: now,
         triggeredAt: null,
+        triggeredPrice: null,
     });
     return { status: "created", id };
 }
@@ -131,6 +136,7 @@ export async function updateAlert(userId: string, id: string, fields: AlertField
                 threshold: fields.threshold,
                 updatedAt: new Date(),
                 triggeredAt: null,
+                triggeredPrice: null,
             },
         },
     );
@@ -141,4 +147,52 @@ export async function deleteAlert(userId: string, id: string): Promise<boolean> 
     await ensureIndexes();
     const result = await collection().deleteOne({ _id: id, userId });
     return result.deletedCount > 0;
+}
+
+// --- Background checker only (not user-scoped) ---
+
+export type ArmedAlert = {
+    id: string;
+    userId: string;
+    symbol: string;
+    company: string;
+    name: string;
+    condition: AlertCondition;
+    threshold: number;
+};
+
+/** Distinct symbols that have at least one armed alert, alphabetical. */
+export async function getArmedAlertSymbols(): Promise<string[]> {
+    await ensureIndexes();
+    const symbols = await collection().distinct("symbol", { triggeredAt: null });
+    return symbols.sort();
+}
+
+export async function getArmedAlertsForSymbols(symbols: string[]): Promise<ArmedAlert[]> {
+    await ensureIndexes();
+    const documents = await collection()
+        .find({ triggeredAt: null, symbol: { $in: symbols } })
+        .toArray();
+    return documents.map((doc) => ({
+        id: doc._id,
+        userId: doc.userId,
+        symbol: doc.symbol,
+        company: doc.company,
+        name: doc.name || defaultAlertName(doc.symbol, doc.condition, doc.threshold),
+        condition: doc.condition,
+        threshold: doc.threshold,
+    }));
+}
+
+/**
+ * Marks an armed alert as triggered. Conditional on it still being armed
+ * with the same rule, so it's safe against concurrent runs and against a user
+ * editing the alert between the price check and this write: only one caller gets `true`.
+ */
+export async function markAlertTriggered(alert: ArmedAlert, price: number): Promise<boolean> {
+    const result = await collection().updateOne(
+        { _id: alert.id, triggeredAt: null, condition: alert.condition, threshold: alert.threshold },
+        { $set: { triggeredAt: new Date(), triggeredPrice: price } },
+    );
+    return result.modifiedCount > 0;
 }
