@@ -1,36 +1,120 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Signalist
 
-## Getting Started
+Real-time stock tracking: market dashboard, stock search, watchlists, price alerts by email, and a daily news summary.
 
-First, run the development server:
+Built with Next.js 16 (Cache Components), Better Auth, MongoDB, Inngest and Finnhub.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Prerequisites
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Software
 
-You can start editing the page by modifying `app/(root)/page.tsx`. The page auto-updates as you edit the file.
+| Tool | Version | Why |
+|---|---|---|
+| [Node.js](https://nodejs.org) | 20.19 or newer, **22 LTS recommended** | The MongoDB driver requires ≥ 20.19, Next.js ≥ 20.9 |
+| [pnpm](https://pnpm.io) | 11.x | Package manager (`pnpm-lock.yaml`, `pnpm-workspace.yaml`). Enable with `corepack enable` |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) with Compose v2 | Recent | Runs MongoDB, the Inngest Dev Server and Mailpit locally |
+| [Git](https://git-scm.com) | Recent | Source control |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Accounts and keys
 
-## Learn More
+| Service | Used for | Cost |
+|---|---|---|
+| [Finnhub](https://finnhub.io/register) API key | Search, quotes, company profiles, P/E, news, alert checks | Free tier, 60 requests/minute |
 
-To learn more about Next.js, take a look at the following resources:
+TradingView chart widgets need no key.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Free local ports
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Port | Service |
+|---|---|
+| 3000 | Next.js app (the Inngest Dev Server calls it on this port) |
+| 27017 | MongoDB |
+| 8288 | Inngest Dev Server dashboard |
+| 1027 / 8027 | Mailpit SMTP / web inbox |
 
-## Deploy on Vercel
+All Docker ports are bound to `127.0.0.1`, so the local services aren't reachable from your network.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Getting started
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **Install dependencies**
+
+   ```bash
+   corepack enable
+   pnpm install
+   ```
+
+2. **Create your environment file**
+
+   Copy `.env.example` to `.env.local` and fill it in. `.env.local` is git-ignored: never commit it.
+
+   | Variable | Local value |
+   |---|---|
+   | `MONGODB_URI` | `mongodb://localhost:27017/signalist?directConnection=true` |
+   | `MONGODB_TRANSACTIONS` | `true` |
+   | `BETTER_AUTH_SECRET` | 32+ random bytes, e.g. `openssl rand -base64 32` |
+   | `BETTER_AUTH_URL` | `http://localhost:3000` |
+   | `FINNHUB_API_KEY` | Your Finnhub key |
+   | `INNGEST_DEV` | `1` |
+   | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | `localhost` / `1027` / `false` |
+   | `EMAIL_FROM` | `"Signalist <no-reply@signalist.local>"` |
+
+3. **Start the local services** (MongoDB, Inngest Dev Server, Mailpit)
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. **Run the app**
+
+   ```bash
+   pnpm dev
+   ```
+
+| URL | What |
+|---|---|
+| http://localhost:3000 | The app |
+| http://localhost:8288 | Inngest dashboard: function runs; trigger scheduled jobs manually with **Invoke** |
+| http://localhost:8027 | Mailpit: every email the app sends locally lands here instead of being delivered |
+
+To stop the services: `docker compose down` (data is kept in the `mongo-data` volume).
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Development server on port 3000 |
+| `pnpm build` | Production build |
+| `pnpm start` | Serve the production build |
+| `pnpm lint` | ESLint |
+
+## Background jobs
+
+Defined in `lib/inngest/functions` and served at `/api/inngest`.
+
+| Job | Schedule | What it does |
+|---|---|---|
+| Welcome email | After sign-up | Sends a welcome email based on the user's investing preferences |
+| Price-alert checker | Every 5 minutes, 09:00–16:59 New York time, Mon–Fri | Checks armed alerts, marks the ones whose condition is met, and emails their owners |
+| Daily news summary | Weekdays 08:00 New York time | Emails each user headlines for their watchlist (or market headlines if it's empty) |
+
+## Production prerequisites
+
+| Need | Options / notes |
+|---|---|
+| Hosting for Next.js | Vercel, or any Node 22 host or container |
+| MongoDB | Managed (e.g. MongoDB Atlas) or self-hosted. Must be a **replica set** (Better Auth uses transactions), with authentication and TLS |
+| Inngest | Inngest Cloud or self-hosted Inngest. Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, and remove `INNGEST_DEV` |
+| Email (SMTP) | Amazon SES, Postmark, Resend, Mailgun, etc. Verify the sending domain with SPF, DKIM and DMARC |
+| Domain and HTTPS | Set `BETTER_AUTH_URL` to the public `https://` URL |
+| Secrets | Store them in your host's secret manager rather than in env files |
+
+### Before inviting real users
+
+- Add email verification and an unsubscribe option for the daily news summary (not built yet).
+- Consider a paid Finnhub plan if many users set alerts: the free tier limits how many symbols can be checked every 5 minutes.
+- The planned AI insights feature will need an LLM provider (cloud API or local model).
+
+## Notes
+
+- `partialPrefetching` is off in `next.config.ts`: with Next.js 16.4.6 it makes dev-time instant-navigation validation report the route-group layouts as dropped. Re-test when upgrading Next.js.
+- pnpm blocks dependency install scripts unless they're listed in `pnpm-workspace.yaml`; `protobufjs` is deliberately denied.
