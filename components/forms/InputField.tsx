@@ -1,3 +1,4 @@
+import type { HTMLAttributes } from "react";
 import type { FieldError, UseFormRegisterReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +10,7 @@ type InputFieldProps = {
     placeholder?: string;
     type?: "text" | "email" | "password";
     autoComplete?: string;
+    inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
     registration: UseFormRegisterReturn;
     error?: FieldError;
     disabled?: boolean;
@@ -20,6 +22,7 @@ const InputField = ({
     placeholder,
     type = "text",
     autoComplete,
+    inputMode,
     registration,
     error,
     disabled,
@@ -36,6 +39,7 @@ const InputField = ({
                 type={type}
                 placeholder={placeholder}
                 autoComplete={autoComplete}
+                inputMode={inputMode}
                 disabled={disabled}
                 aria-invalid={!!error}
                 aria-describedby={error ? errorId : undefined}

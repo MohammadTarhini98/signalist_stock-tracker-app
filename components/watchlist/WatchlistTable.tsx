@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PriceAlertDialog from "@/components/alerts/PriceAlertDialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import RemoveFromWatchlistButton from "@/components/watchlist/RemoveFromWatchlistButton";
 import { getCompanyProfile, getPeRatio, getQuote, isFinnhubConfigured } from "@/lib/finnhub";
@@ -78,7 +79,15 @@ const WatchlistTable = async ({ entries }: { entries: WatchlistEntry[] }) => {
                             <TableCell className="table-cell">{formatMarketCap(row.marketCap)}</TableCell>
                             <TableCell className="table-cell">{formatRatio(row.peRatio)}</TableCell>
                             <TableCell className="table-cell">
-                                <RemoveFromWatchlistButton symbol={row.symbol} />
+                                <div className="flex items-center gap-2">
+                                    <PriceAlertDialog
+                                        variant="row"
+                                        symbol={row.symbol}
+                                        company={row.company}
+                                        currentPrice={row.price}
+                                    />
+                                    <RemoveFromWatchlistButton symbol={row.symbol} />
+                                </div>
                             </TableCell>
                         </TableRow>
                     );

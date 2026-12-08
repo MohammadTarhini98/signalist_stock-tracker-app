@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import PriceAlertDialog from "@/components/alerts/PriceAlertDialog";
 import TradingViewWidget from "@/components/TradingViewWidgets";
 import WatchlistButton from "@/components/WatchlistButton";
 import { requireUser } from "@/lib/auth/session";
+import { getCompanyProfile, getQuote, isFinnhubConfigured } from "@/lib/finnhub";
 import { isInWatchlist } from "@/lib/watchlist";
 import { normalizeSymbol as normalize, SYMBOL_PATTERN } from "@/lib/validation/stock";
 import {
@@ -28,11 +30,29 @@ const normalizeSymbol = (raw: string) => {
     }
 };
 
+/** Null instead of throwing, so a Finnhub hiccup never hides the action buttons. */
+const optional = <T,>(load: () => Promise<T>): Promise<T | null> =>
+    isFinnhubConfigured() ? load().catch(() => null) : Promise.resolve(null);
+
 /** Reads the user's watchlist, so it streams in behind its own Suspense boundary. */
-async function WatchlistToggle({ symbol }: { symbol: string }) {
+async function StockActions({ symbol }: { symbol: string }) {
     const user = await requireUser();
-    const added = await isInWatchlist(user.id, symbol);
-    return <WatchlistButton symbol={symbol} initialIsAdded={added} />;
+    const [added, profile, quote] = await Promise.all([
+        isInWatchlist(user.id, symbol),
+        optional(() => getCompanyProfile(symbol)),
+        optional(() => getQuote(symbol)),
+    ]);
+    return (
+        <div className="flex flex-col gap-3">
+            <WatchlistButton symbol={symbol} initialIsAdded={added} />
+            <PriceAlertDialog
+                variant="page"
+                symbol={symbol}
+                company={profile?.name ?? symbol}
+                currentPrice={quote?.price ?? null}
+            />
+        </div>
+    );
 }
 
 export async function generateMetadata({ params }: StockPageProps): Promise<Metadata> {
@@ -70,8 +90,8 @@ async function StockDetails({ params }: StockPageProps) {
 
             {/* Right: analysis and fundamentals */}
             <div className="flex flex-col gap-6">
-                <Suspense fallback={<div className="h-11 rounded bg-gray-800 animate-pulse" aria-hidden="true" />}>
-                    <WatchlistToggle symbol={symbol} />
+                <Suspense fallback={<div className="h-[100px] rounded bg-gray-800 animate-pulse" aria-hidden="true" />}>
+                    <StockActions symbol={symbol} />
                 </Suspense>
                 <TradingViewWidget
                     scriptUrl={`${SCRIPT_BASE_URL}technical-analysis.js`}
